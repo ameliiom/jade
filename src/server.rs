@@ -21,6 +21,11 @@ fn near(read: &dyn Host, player: PlayerRef, at: [f64; 3]) -> bool {
     distance_sqr <= MAX_DISTANCE * MAX_DISTANCE
 }
 
+/// Whether an entity type is a player: their details are Team's, never Jade's.
+fn is_player(kind: &str) -> bool {
+    kind == "minecraft:player"
+}
+
 // --- NBT reads -------------------------------------------------------------------------------
 
 fn get<'a>(data: &'a Compound, key: &str) -> Option<&'a Tag> {
@@ -166,6 +171,11 @@ pub fn answer_entity(value: PeekEntity, cx: &mut dyn IPayloadContext) -> Result<
             _ => return Ok(()),
         }
         let kind = entity.kind(read).map(|key| key.id(read)).unwrap_or_default();
+        // A player is Team's (its cards show their health, food and armour): Jade shows only the
+        // name, which the client already has, so nothing is answered.
+        if is_player(&kind) {
+            return Ok(());
+        }
         match host.living(entity) {
             Some(l) => (kind, l.health(read), l.max_health(read)),
             None => (kind, None, None),
@@ -372,5 +382,12 @@ mod tests {
         data.insert("Owner".into(), Tag::IntArray(vec![0, 0, 0, 1]));
         assert_eq!(uuid(&data, "Owner"), Some(1));
         assert_eq!(uuid_text(1), "00000000-0000-0000-0000-000000000001");
+    }
+
+    #[test]
+    fn players_are_teams_not_jades() {
+        assert!(is_player("minecraft:player"));
+        assert!(!is_player("minecraft:villager"));
+        assert!(!is_player("minecraft:zombie"));
     }
 }

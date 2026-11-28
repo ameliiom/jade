@@ -111,7 +111,7 @@ impl Hooks for Mod {
             SHOWN.fetch_xor(true, Ordering::Relaxed);
         }
         let tick = TICKS.fetch_add(1, Ordering::Relaxed);
-        if !SHOWN.load(Ordering::Relaxed) || tick % ASK_EVERY != 0 {
+        if !SHOWN.load(Ordering::Relaxed) || !tick.is_multiple_of(ASK_EVERY) {
             return;
         }
         // Errors (server without the mod, not connected) only mean fewer lines.

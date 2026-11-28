@@ -23,7 +23,7 @@ A villager's trades (in Arabic the box mirrors, so the arrows point left; the us
   - cooking progress of a furnace, smoker or blast furnace, brewing progress of a brewing stand;
   - whether the item in your hand can harvest the block;
   - a progress bar while mining.
-- **Entity**: name, health (❤ 18 / 20), originating mod, and depending on the entity:
+- **Entity**: name, health (❤ 18 / 20), originating mod, and depending on the entity (a player shows the name only: their health is in Team's cards):
   - animals: time until adulthood, until they can breed again, love mode, next egg (chickens);
   - tamed animals: owner;
   - horses, donkeys, mules, llamas: speed (blocks/s), jump height (blocks), llama strength;
