@@ -1,6 +1,7 @@
 //! Client side: builds the tooltip for the crosshair's target and draws it.
 use crate::payloads::{BLOCK_INFO, ENTITY_INFO};
 use crate::settings::{self as s, Position, Role};
+use crate::kit::gui;
 use crate::text::*;
 use crate::{lock, MINING, TICKS};
 use mod_api::{
@@ -40,6 +41,8 @@ const VANILLA_CROPS: &[&str] = &[
 pub struct Tooltip {
     icon: Option<ItemKey>,
     lines: Vec<(String, Role)>,
+    /// A mob's health and most, drawn as the HUD's hearts under the title.
+    hearts: Option<(f32, f32)>,
     items: Vec<(ItemKey, i32)>,
     trades: Vec<Trade>,
     bar: Option<f32>,
@@ -67,7 +70,7 @@ fn trade_arrow(rtl: bool) -> &'static str {
 pub fn look(host: &dyn ClientHost) -> Option<Tooltip> {
     match host.crosshair_target()? {
         CrosshairTarget::Block { pos, state, .. } => {
-            Some(look_block(host, [pos.x, pos.y, pos.z], state))
+            look_block(host, [pos.x, pos.y, pos.z], state)
         }
         CrosshairTarget::Entity { entity, .. } => look_entity(host, entity),
         _ => None,
@@ -76,7 +79,26 @@ pub fn look(host: &dyn ClientHost) -> Option<Tooltip> {
 
 use crate::kit::lang::item_key;
 
-fn look_block(host: &dyn ClientHost, pos: [i32; 3], state: BlockState) -> Tooltip {
+/// Whether a mod's name line is said: never for the game's own things (every box said
+/// "Minecraft": seen in the game).
+fn mod_line(namespace: &str) -> bool {
+    namespace != "minecraft"
+}
+
+/// Whether to warn that the block will drop nothing: only while it is being mined, with the
+/// tool really in the hand then (Hands may have swapped the hotbar's best tool in on the first
+/// hit, so the item held before the hit says nothing; "needs the right tool" over plain stone
+/// went stale that way: seen in the game). A tool that can harvest says nothing.
+fn wrong_tool(mining: bool, needs_tool: bool, held_ok: bool) -> bool {
+    mining && needs_tool && !held_ok
+}
+
+/// A box worth showing: more than a name (plain stone or grass shows nothing).
+fn worth(lines: usize, items: usize, trades: usize, hearts: bool, bar: bool) -> bool {
+    lines > 1 || items > 0 || trades > 0 || hearts || bar
+}
+
+fn look_block(host: &dyn ClientHost, pos: [i32; 3], state: BlockState) -> Option<Tooltip> {
     let block = state.block();
     let id = block.id(host);
     let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", &id));
@@ -206,41 +228,39 @@ fn look_block(host: &dyn ClientHost, pos: [i32; 3], state: BlockState) -> Toolti
         }
     }
 
-    // Harvestability, for blocks that drop nothing without the right tool.
-    if s::on(host, s::HARVEST) && states.requires_correct_tool(state) == Some(true) {
-        let held = host
-            .local_player()
-            .and_then(|p| host.living(p.entity()))
-            .and_then(|l| l.hand_item(host, Hand::Main));
-        let ok = held
-            .as_ref()
-            .and_then(|stack| states.is_correct_tool_for_drops(state, stack))
-            .unwrap_or(false);
-        if ok {
-            push("jade.harvestable", &[], Role::Good);
-        } else {
-            push("jade.wrong_tool", &[], Role::Bad);
-        }
-    }
-    if s::on(host, s::MOD_NAME) {
-        lines.push((words(namespace), Role::Mod));
-    }
-
     let now = TICKS.load(Ordering::Relaxed);
-    let bar = lock(&MINING)
+    let mining = lock(&MINING)
         .filter(|(at, progress, seen)| {
             *at == pos && *progress > 0.0 && now.wrapping_sub(*seen) <= MINING_FRESH
         })
-        .map(|(_, progress, _)| progress.min(1.0))
-        .filter(|_| s::on(host, s::MINING));
+        .map(|(_, progress, _)| progress.min(1.0));
 
-    Tooltip {
+    // Harvestability, for blocks that drop nothing without the right tool.
+    if s::on(host, s::HARVEST) {
+        let needs_tool = states.requires_correct_tool(state) == Some(true);
+        let held_ok = host
+            .local_player()
+            .and_then(|p| host.living(p.entity()))
+            .and_then(|l| l.hand_item(host, Hand::Main))
+            .and_then(|stack| states.is_correct_tool_for_drops(state, &stack))
+            .unwrap_or(false);
+        if wrong_tool(mining.is_some(), needs_tool, held_ok) {
+            push("jade.wrong_tool", &[], Role::Bad);
+        }
+    }
+    if s::on(host, s::MOD_NAME) && mod_line(namespace) {
+        lines.push((words(namespace), Role::Mod));
+    }
+    let bar = mining.filter(|_| s::on(host, s::MINING));
+
+    worth(lines.len(), items.len(), 0, false, bar.is_some()).then(|| Tooltip {
         icon: host.block_item(block),
         lines,
+        hearts: None,
         items,
         trades: Vec::new(),
         bar,
-    }
+    })
 }
 
 fn look_entity(host: &dyn ClientHost, entity: EntityRef) -> Option<Tooltip> {
@@ -249,6 +269,7 @@ fn look_entity(host: &dyn ClientHost, entity: EntityRef) -> Option<Tooltip> {
     let mut lines = vec![(name, Role::Title)];
     let mut items = Vec::new();
     let mut trades = Vec::new();
+    let mut hearts = None;
     let info = lock(&ENTITY_INFO);
     if let Some(info) = info.as_ref().filter(|i| i.id.0 as u32 == entity.id()) {
         let mut push =
@@ -256,7 +277,7 @@ fn look_entity(host: &dyn ClientHost, entity: EntityRef) -> Option<Tooltip> {
         if s::on(host, s::HEALTH)
             && let (Some(health), Some(max)) = (info.health, info.max_health)
         {
-            push("jade.health", &[&number(health), &number(max)], Role::Health);
+            hearts = Some((health, max));
         }
         if s::on(host, s::OWNER)
             && let Some(owner) = &info.owner
@@ -344,6 +365,7 @@ fn look_entity(host: &dyn ClientHost, entity: EntityRef) -> Option<Tooltip> {
         }
         if s::on(host, s::MOD_NAME)
             && let Some((namespace, _)) = info.kind.split_once(':')
+            && mod_line(namespace)
         {
             lines.push((words(namespace), Role::Mod));
         }
@@ -354,6 +376,7 @@ fn look_entity(host: &dyn ClientHost, entity: EntityRef) -> Option<Tooltip> {
     Some(Tooltip {
         icon: None,
         lines,
+        hearts,
         items,
         trades,
         bar: None,
@@ -377,7 +400,12 @@ impl Tooltip {
         const CELL: f32 = 18.0;
         const BAR: f32 = 2.0;
         const MARGIN: f32 = 4.0;
-        let theme = s::theme(host);
+        const BAR_BACK: u32 = 0xFF40_4040;
+        const BAR_FILL: u32 = 0xFFFF_FFFF;
+        // A trade's arrow gets a wider cell, so the counts beside the icons never touch it.
+        const ARROW: f32 = 24.0;
+        // A trade's icons stand a little apart, so a count never runs into the next icon.
+        const TRADE: f32 = 22.0;
         let scale = s::scale(host);
 
         let icon_room = if self.icon.is_some() { ICON + 4.0 } else { 0.0 };
@@ -386,16 +414,33 @@ impl Tooltip {
             .iter()
             .map(|(text, _)| draw.text_width(text))
             .fold(0.0, f32::max);
-        let text_h = self.lines.len() as f32 * LINE - 1.0;
+        // Hearts: the HUD's rows of ten under the title, or one heart and the numbers for a
+        // mob with more than two rows (`hearts_text`).
+        let shape = self.hearts.map(|(_, max)| gui::heart_rows(max, 2));
+        let hearts_text = self
+            .hearts
+            .filter(|_| matches!(shape, Some(None)))
+            .map(|(h, m)| format!("{} / {}", number(h), number(m)));
+        let hearts_w = match (shape, &hearts_text) {
+            (Some(Some((n, _))), _) => n.min(10) as f32 * gui::ICON + 1.0,
+            (_, Some(t)) => gui::ICON + 3.0 + draw.text_width(t),
+            _ => 0.0,
+        };
+        let hearts_h = match shape {
+            Some(Some((_, rows))) => rows as f32 * (gui::ICON + 2.0) + 1.0,
+            Some(None) => LINE,
+            None => 0.0,
+        };
+        let text_h = self.lines.len() as f32 * LINE - 1.0 + hearts_h;
         let content_h = text_h.max(if self.icon.is_some() { ICON } else { 0.0 });
         let rows = self.items.len().div_ceil(ITEMS_PER_ROW);
         let items_w = self.items.len().min(ITEMS_PER_ROW) as f32 * CELL;
         let items_h = rows as f32 * CELL;
         let items_room = if rows > 0 { items_h + 3.0 } else { 0.0 };
-        let trades_w = self.trades.iter().map(|t| t.costs.len() + 2).max().unwrap_or(0) as f32 * CELL;
+        let trades_w = self.trades.iter().map(|t| (t.costs.len() + 1) as f32 * TRADE + ARROW).fold(0.0, f32::max);
         let trades_room = if self.trades.is_empty() { 0.0 } else { self.trades.len() as f32 * CELL + 3.0 };
         let bar_room = if self.bar.is_some() { BAR + 3.0 } else { 0.0 };
-        let w = (icon_room + text_w).max(items_w).max(trades_w) + 2.0 * PAD;
+        let w = (icon_room + text_w.max(hearts_w)).max(items_w).max(trades_w) + 2.0 * PAD;
         let h = content_h + items_room + trades_room + bar_room + 2.0 * PAD;
 
         let [screen_w, _] = draw.size();
@@ -415,27 +460,55 @@ impl Tooltip {
         // `Push` that moves and scales them. Item icons can't go in a buffer (its `Item` op only
         // draws hotbar slots), so they are drawn on their own at scaled positions and sizes,
         // then a second buffer draws the stack counts over them.
+        // The game's tooltip panel (as Team's cards): its visible edge is the box's edge.
         let mut paint = Painter::new(origin, scale);
-        paint.fill([1.0, 0.0, w - 2.0, h], theme.background);
-        paint.fill([0.0, 1.0, 1.0, h - 2.0], theme.background);
-        paint.fill([w - 1.0, 1.0, 1.0, h - 2.0], theme.background);
-        paint.gradient([1.0, 1.0, 1.0, h - 2.0], theme.border_top, theme.border_bottom);
-        paint.gradient([w - 2.0, 1.0, 1.0, h - 2.0], theme.border_top, theme.border_bottom);
-        paint.fill([1.0, 1.0, w - 2.0, 1.0], theme.border_top);
-        paint.fill([1.0, h - 2.0, w - 2.0, 1.0], theme.border_bottom);
+        let v = gui::VISIBLE;
+        paint.ops.extend(gui::panel([v, v, w - 2.0 * v, h - 2.0 * v], gui::PLAIN));
 
         let text_x = PAD + icon_room;
         let text_y = PAD + ((content_h - text_h) / 2.0).round();
+        // Line i's top: the title, then the hearts, then the rest.
+        let line_y = |i: usize| text_y + i as f32 * LINE + if i > 0 { hearts_h } else { 0.0 };
         for (i, (text, role)) in self.lines.iter().enumerate() {
-            let at = [flip(text_x, draw.text_width(text)), text_y + i as f32 * LINE];
-            paint.text(text, at, theme.colour(*role), theme.shadow);
+            let at = [flip(text_x, draw.text_width(text)), line_y(i)];
+            paint.text(text, at, role.colour(), true);
+        }
+        if let Some((health, _)) = self.hearts {
+            let top = text_y + LINE;
+            match (shape, &hearts_text) {
+                (Some(Some((n, rows))), _) => {
+                    for row in 0..rows {
+                        let count = (n - row * 10).min(10);
+                        // Icon i from the row's reading start, so a mirrored row fills from the right.
+                        let x = |i: usize| flip(text_x + i as f32 * gui::ICON, gui::ICON + 1.0);
+                        let value = gui::halves(health) - 20 * row as i32;
+                        let y = top + row as f32 * (gui::ICON + 2.0);
+                        paint.ops.extend(gui::icon_row(gui::HEARTS, value, count, x, y));
+                    }
+                }
+                (_, Some(t)) => {
+                    let heart = [flip(text_x, gui::ICON + 1.0), top, gui::ICON + 1.0, gui::ICON + 1.0];
+                    paint.ops.push(gui::sprite(gui::HEARTS[0], heart, gui::PLAIN));
+                    // The numbers one character at a time from the left: "18 / 20" keeps its
+                    // order in Arabic (it read "20 / 18": seen in the game).
+                    let tw = draw.text_width(t);
+                    let mut x = flip(text_x + gui::ICON + 3.0, tw);
+                    for ch in t.chars().map(String::from) {
+                        paint.text(&ch, [x, top], Role::Bad.colour(), true);
+                        x += draw.text_width(&ch);
+                    }
+                }
+                _ => {}
+            }
         }
 
         let items_y = PAD + content_h + 3.0;
         // Trades: one row each, cells from the left (from the right in a right-to-left language).
         let trades_y = PAD + content_h + items_room + 3.0;
-        let trade_cell = |row: usize, slot: usize| {
-            [flip(PAD + slot as f32 * CELL + 1.0, ICON), trades_y + row as f32 * CELL + 1.0]
+        let trade_cell = |row: usize, slot: usize, arrow_slot: usize| {
+            let x = PAD + slot as f32 * TRADE + 1.0 + if slot > arrow_slot { ARROW - TRADE } else { 0.0 };
+            let width = if slot == arrow_slot { ARROW } else { ICON };
+            [flip(x, width), trades_y + row as f32 * CELL + 1.0]
         };
         let mut icons: Vec<([f32; 2], ItemKey, i32)> = Vec::new();
         let arrow = trade_arrow(rtl);
@@ -443,19 +516,19 @@ impl Tooltip {
         for (row, t) in self.trades.iter().enumerate() {
             let (costs, arrow_slot, result_slot) = trade_cells(t.costs.len());
             for (slot, (key, count)) in costs.zip(&t.costs) {
-                icons.push((trade_cell(row, slot), *key, *count));
+                icons.push((trade_cell(row, slot, arrow_slot), *key, *count));
             }
-            let [ax, ay] = trade_cell(row, arrow_slot);
-            let colour = theme.colour(if t.out { Role::Bad } else { Role::Info });
-            paint.text(arrow, [ax + (ICON - arrow_w) / 2.0, ay + 4.0], colour, theme.shadow);
-            icons.push((trade_cell(row, result_slot), t.result.0, t.result.1));
+            let [ax, ay] = trade_cell(row, arrow_slot, arrow_slot);
+            let colour = if t.out { Role::Bad } else { Role::Info }.colour();
+            paint.text(arrow, [ax + (ARROW - arrow_w) / 2.0, ay + 4.0], colour, true);
+            icons.push((trade_cell(row, result_slot, arrow_slot), t.result.0, t.result.1));
         }
         if let Some(progress) = self.bar {
             let bar_y = items_y + items_room + trades_room;
             let bar_w = w - 2.0 * PAD;
-            paint.fill([PAD, bar_y, bar_w, BAR], theme.bar_back);
+            paint.fill([PAD, bar_y, bar_w, BAR], BAR_BACK);
             let fill_w = (bar_w * progress).round();
-            paint.fill([flip(PAD, fill_w), bar_y, fill_w, BAR], theme.bar_fill);
+            paint.fill([flip(PAD, fill_w), bar_y, fill_w, BAR], BAR_FILL);
         }
         paint.finish(draw);
 
@@ -520,10 +593,6 @@ impl Painter {
         let [x0, y0, x1, y1] = Self::corners(rect);
         self.ops.push(GuiDraw::Fill { x0, y0, x1, y1, color });
     }
-    fn gradient(&mut self, rect: [f32; 4], top: u32, bottom: u32) {
-        let [x0, y0, x1, y1] = Self::corners(rect);
-        self.ops.push(GuiDraw::FillGradient { x0, y0, x1, y1, top, bottom });
-    }
     fn text(&mut self, text: &str, [x, y]: [f32; 2], color: u32, shadow: bool) {
         self.ops.push(GuiDraw::Text {
             text: Text::literal(text),
@@ -550,6 +619,25 @@ mod tests {
         assert_eq!(trade_cells(2), (0..2, 2, 3));
         assert_eq!(trade_arrow(false), "→");
         assert_eq!(trade_arrow(true), "←");
+    }
+
+    #[test]
+    fn the_box_says_only_news() {
+        // Plain terrain: a name alone is no box.
+        assert!(!worth(1, 0, 0, false, false));
+        assert!(worth(2, 0, 0, false, false));
+        assert!(worth(1, 0, 0, false, true), "while mining");
+        assert!(worth(1, 0, 0, true, false), "a mob's hearts");
+        assert!(!mod_line("minecraft"));
+        assert!(mod_line("create"));
+    }
+
+    #[test]
+    fn the_tool_warning_follows_the_tool_really_used() {
+        assert!(!wrong_tool(false, true, false), "looking is not mining: Hands may still swap");
+        assert!(wrong_tool(true, true, false), "mining stone by hand");
+        assert!(!wrong_tool(true, true, true), "the pickaxe Hands brought");
+        assert!(!wrong_tool(true, false, false), "dirt needs no tool");
     }
 
     #[test]

@@ -22,10 +22,8 @@
   "jade.bees": "النحل: %s",
   "jade.record": "الأسطوانة: %s",
   "jade.loot": "غنائم ما انفتحت",
-  "jade.harvestable": "✔ الأداة مناسبة",
   "jade.wrong_tool": "✘ يحتاج الأداة المناسبة",
 
-  "jade.health": "❤ %s / %s",
   "jade.owner": "المالك: %s",
   "jade.speed": "السرعة: %s بلوك/ث",
   "jade.jump": "القفزة: %s بلوك",
@@ -39,11 +37,6 @@
   "jade.curing": "يتعالج بعد %s",
   "jade.fuse": "ينفجر بعد %s ث",
 
-  "jade.config.theme": "الثيم",
-  "jade.config.theme.vanilla": "الأصلي",
-  "jade.config.theme.dark": "داكن",
-  "jade.config.theme.light": "فاتح",
-  "jade.config.theme.waila": "Waila",
   "jade.config.position": "المكان",
   "jade.config.position.top_center": "أعلى الوسط",
   "jade.config.position.top_left": "أعلى اليسار",

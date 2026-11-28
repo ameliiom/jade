@@ -22,10 +22,8 @@
   "jade.bees": "Bees: %s",
   "jade.record": "Disc: %s",
   "jade.loot": "Unopened loot",
-  "jade.harvestable": "✔ Harvestable",
   "jade.wrong_tool": "✘ Needs the right tool",
 
-  "jade.health": "\u2764 %s / %s",
   "jade.owner": "Owner: %s",
   "jade.speed": "Speed: %s blocks/s",
   "jade.jump": "Jump: %s blocks",
@@ -39,11 +37,6 @@
   "jade.curing": "Cured in %s",
   "jade.fuse": "Explodes in %ss",
 
-  "jade.config.theme": "Theme",
-  "jade.config.theme.vanilla": "Vanilla",
-  "jade.config.theme.dark": "Dark",
-  "jade.config.theme.light": "Light",
-  "jade.config.theme.waila": "Waila",
   "jade.config.position": "Position",
   "jade.config.position.top_center": "Top centre",
   "jade.config.position.top_left": "Top left",

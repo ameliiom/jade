@@ -14,16 +14,18 @@ A villager's trades (in Arabic the box mirrors, so the arrows point left; the us
 
 ## What it shows
 
-- **Block**: icon, name (in the game's language), originating mod, and depending on the block:
+The box is the game's own tooltip panel and shows only news: plain terrain (stone, grass) shows no box, and the game's own things carry no "Minecraft" line.
+
+- **Block**: icon, name (in the game's language), the mod it comes from (modded blocks only), and depending on the block:
   - crop growth (wheat, carrots, potatoes, beetroots, melon and pumpkin stems, cocoa, nether wart, sweet berries, torchflower, pitcher plant, and any modded crop with an `age` property): "Growth: 57%" or "Mature";
   - honey level and bee count of a hive, compost level, respawn anchor charges, farmland moisture, turtle and sniffer egg hatching, cake slices left;
   - redstone: power (wire, daylight detector, target, sculk sensors, weighted pressure plates), repeater delay, comparator mode, lever state;
   - a note block's note and instrument, a jukebox's disc, a spawner's mob;
   - a container's contents (chest, barrel, hopper, furnace, campfire…), merged by item, up to 18 icons with counts; "Unopened loot" for a structure chest never opened; nothing for a locked container;
   - cooking progress of a furnace, smoker or blast furnace, brewing progress of a brewing stand;
-  - whether the item in your hand can harvest the block;
+  - while you mine, "Needs the right tool" when the tool in your hand (after [Hands](https://github.com/ameliiom/hands) swaps one in) gets no drops;
   - a progress bar while mining.
-- **Entity**: name, health (❤ 18 / 20), originating mod, and depending on the entity (a player shows the name only: their health is in Team's cards):
+- **Entity**: name, health as the HUD's own hearts (rows of ten; a mob with more than twenty hearts shows one heart and 18 / 20), the mod it comes from (modded only), and depending on the entity (a player shows the name only: their health is in Team's cards):
   - animals: time until adulthood, until they can breed again, love mode, next egg (chickens);
   - tamed animals: owner;
   - horses, donkeys, mules, llamas: speed (blocks/s), jump height (blocks), llama strength;
@@ -35,7 +37,7 @@ A villager's trades (in Arabic the box mirrors, so the arrows point left; the us
 
 ## Settings
 
-**Options > Mods > Jade > Config**: theme (Vanilla, Dark, Light, Waila), position (top centre, left, right), size (0.5 to 2), and one toggle per kind of information.
+**Options > Mods > Jade > Config**: position (top centre, left, right), size (0.5 to 2), and one toggle per kind of information.
 
 Health, animal, villager and horse data, trades, effects, contents and furnace/brewing progress are known only to the server: the mod asks for them a few times per second, for a target within 24 blocks. On a server without this mod the tooltip still works, without those lines.
 

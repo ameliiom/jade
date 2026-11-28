@@ -9,7 +9,7 @@
 //! with two optional payloads (`payloads.rs`, answered in `server.rs`), the way Jade's server
 //! data providers do. On a server without this mod those lines are simply missing.
 //!
-//! Options (theme, position, size, which lines show) are Horizon mod settings
+//! Options (position, size, which lines show) are Horizon mod settings
 //! (`settings.rs`), edited in Options > Mods > Jade > Config.
 // Kit (ameliiom/kit), the shared code: the installed Kit mod, or its source in place for
 // local builds (`kit_local`, horizon-mods/.cargo/config.toml).
